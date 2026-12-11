@@ -223,6 +223,10 @@ them, so libjxl, shaderc and libavcodec dominate that PDB. lld already merges
 types by global hash (`--pdb=` makes it `/DEBUG:FULL`, which implies GHASH; a
 link-time speedup, not a size one), and a package's own `-gline-tables-only`
 would lose to the wrapper's trailing `-gcodeview`.
+The pinned LLVM 22 CodeView backend crashes on zstd's APX decompressor
+(`unknown codeview register R19`), so `pin_packages.py` makes only zstd's
+build command omit the wrapper-added debug flag; zstd remains optimized and
+other packages keep their CodeView data.
 
 ## Slimming candidates (later pass, deliberately not wave 2)
 

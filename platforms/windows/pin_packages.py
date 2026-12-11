@@ -318,6 +318,44 @@ CHECK_GIT_NEUTRALIZED = (
     "(pin_packages.py)\n"
 )
 
+CODEVIEW_ORIGINAL = '    FLAGS="$FLAGS -gcodeview @cfi@ @opt@"'
+CODEVIEW_CONDITIONAL = """    if [ "$MPV_BUILD_NO_CODEVIEW" == "1" ]; then
+        FLAGS="$FLAGS @cfi@ @opt@"
+    else
+        FLAGS="$FLAGS -gcodeview @cfi@ @opt@"
+    fi"""
+ZSTD_BUILD_ORIGINAL = "    BUILD_COMMAND ${EXEC} ninja -C <BINARY_DIR>"
+ZSTD_BUILD_NO_CODEVIEW = (
+    "    BUILD_COMMAND ${EXEC} env MPV_BUILD_NO_CODEVIEW=1 ninja -C <BINARY_DIR>"
+)
+
+
+def disable_zstd_codeview(winbuild):
+    """Skip wrapper-added CodeView info for zstd's known LLVM backend crash."""
+    compiler = Path(winbuild) / "toolchain" / "llvm" / "llvm-compiler.in"
+    package = Path(winbuild) / "packages" / "zstd.cmake"
+    if not compiler.is_file() or not package.is_file():
+        fail(f"{winbuild}: missing llvm compiler template or zstd package file")
+
+    compiler_text = compiler.read_text(encoding="utf-8")
+    if compiler_text.count(CODEVIEW_CONDITIONAL) == 1:
+        pass
+    elif CODEVIEW_ORIGINAL in compiler_text:
+        compiler_text = compiler_text.replace(CODEVIEW_ORIGINAL, CODEVIEW_CONDITIONAL, 1)
+    else:
+        fail(f"{compiler}: expected the audited CodeView wrapper flag")
+
+    package_text = package.read_text(encoding="utf-8")
+    if package_text.count(ZSTD_BUILD_NO_CODEVIEW) == 1:
+        pass
+    elif ZSTD_BUILD_ORIGINAL in package_text:
+        package_text = package_text.replace(ZSTD_BUILD_ORIGINAL, ZSTD_BUILD_NO_CODEVIEW, 1)
+    else:
+        fail(f"{package}: expected the audited zstd build command")
+
+    compiler.write_text(compiler_text, encoding="utf-8")
+    package.write_text(package_text, encoding="utf-8")
+
 
 def neutralize_check_git(text):
     """custom_steps.cmake text with the cache-hostile check-git commands
@@ -805,6 +843,9 @@ def main(argv):
     if neutralized != steps_text:
         custom_steps.write_text(neutralized, encoding="utf-8")
     print("neutralized the check-git cache cascade in cmake/custom_steps.cmake")
+
+    disable_zstd_codeview(winbuild)
+    print("disabled CodeView debug info for zstd's LLVM backend workaround")
     return 0
 
 

@@ -172,6 +172,25 @@ def read_tree(root):
             if path.is_file()}
 
 
+def write_build_workaround_fixtures(winbuild):
+    compiler = winbuild / "toolchain" / "llvm" / "llvm-compiler.in"
+    compiler.parent.mkdir(parents=True, exist_ok=True)
+    compiler.write_text(
+        'if [ "$CONF" == "1" ]; then\n'
+        '    SKIP_OPT="-g0 -O0"\n'
+        'else\n'
+        '    FLAGS="$FLAGS -gcodeview @cfi@ @opt@"\n'
+        "fi\n",
+        encoding="utf-8",
+    )
+    (winbuild / "packages" / "zstd.cmake").write_text(
+        "ExternalProject_Add(zstd\n"
+        "    BUILD_COMMAND ${EXEC} ninja -C <BINARY_DIR>\n"
+        ")\n",
+        encoding="utf-8",
+    )
+
+
 class PinPackagesTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="pin-packages-test-"))
@@ -184,6 +203,7 @@ class PinPackagesTest(unittest.TestCase):
             path = self.winbuild / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(TESTDATA / fixture, path)
+        write_build_workaround_fixtures(self.winbuild)
 
     def package_text(self, component):
         return (self.winbuild / CHECKOUT_FILES[COMPONENT_FILES[component]]).read_text(
@@ -223,6 +243,29 @@ class PinPackagesTest(unittest.TestCase):
                 if first_word(line) in pin_packages.INJECTED_KEYWORDS:
                     with self.subTest(fixture=name, line=line):
                         self.assertTrue(first_word(lines[index + 1]).isupper())
+
+    def test_zstd_build_suppresses_only_wrapper_codeview_flag(self):
+        self.run_main()
+        compiler = (self.winbuild / "toolchain" / "llvm" / "llvm-compiler.in").read_text(
+            encoding="utf-8")
+        package = (self.winbuild / "packages" / "zstd.cmake").read_text(encoding="utf-8")
+        self.assertIn('if [ "$MPV_BUILD_NO_CODEVIEW" == "1" ]; then', compiler)
+        self.assertIn('FLAGS="$FLAGS -gcodeview @cfi@ @opt@"', compiler)
+        self.assertIn(
+            "BUILD_COMMAND ${EXEC} env MPV_BUILD_NO_CODEVIEW=1 ninja -C <BINARY_DIR>",
+            package,
+        )
+
+        before = (compiler, package)
+        self.run_main()
+        self.assertEqual(
+            (
+                        (self.winbuild / "toolchain" / "llvm" / "llvm-compiler.in").read_text(
+                            encoding="utf-8"),
+                        (self.winbuild / "packages" / "zstd.cmake").read_text(encoding="utf-8"),
+            ),
+            before,
+        )
 
     def test_rewrite_pins_every_component_to_its_resolved_commit(self):
         for component, fixture in COMPONENT_FILES.items():
@@ -634,6 +677,7 @@ class PatchStateTest(unittest.TestCase):
             path = self.winbuild / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(TESTDATA / fixture, path)
+        write_build_workaround_fixtures(self.winbuild)
         self.assertEqual(pin_packages.main(["--winbuild", str(self.winbuild), "--repo", str(REPO)]), 0)
 
         self.sources = self.tmp / "src"
