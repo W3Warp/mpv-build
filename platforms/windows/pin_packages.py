@@ -393,6 +393,32 @@ FFMPEG_CUDA_GUARD = (
     "endif()\n"
 )
 
+# FFmpeg n8.0.1 expects VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME, which is
+# unavailable in the moving Vulkan-Headers checkout used by winbuild. Its
+# Vulkan hwcontext is independent of mpv's own renderer, so disable it here.
+# This also disables FFmpeg's Vulkan-dependent libplacebo filter.
+FFMPEG_VULKAN_ANCHOR = "        --enable-opengl\n"
+FFMPEG_VULKAN_DISABLED = "        --disable-vulkan\n"
+FFMPEG_LIBPLACEBO_ENABLED = "        --enable-libplacebo\n"
+
+
+def disable_ffmpeg_vulkan(text):
+    """Disable FFmpeg's Vulkan hwcontext while retaining other Vulkan users."""
+    if FFMPEG_VULKAN_DISABLED in text:
+        return text.replace(FFMPEG_LIBPLACEBO_ENABLED, "")
+    if (text.count(FFMPEG_VULKAN_ANCHOR) != 1
+            or text.count(FFMPEG_LIBPLACEBO_ENABLED) != 1):
+        fail(
+            "packages/ffmpeg.cmake: the configure options no longer match the "
+            "audited Vulkan-disable insertion point"
+        )
+    text = text.replace(FFMPEG_LIBPLACEBO_ENABLED, "", 1)
+    return text.replace(
+        FFMPEG_VULKAN_ANCHOR,
+        FFMPEG_VULKAN_ANCHOR + FFMPEG_VULKAN_DISABLED,
+        1,
+    )
+
 
 # winbuild's mpv recipe targets mpv master. The pinned release lacks two of
 # its meson options (subrandr and libcurl landed after v0.41.0), and meson
@@ -805,7 +831,7 @@ def main(argv):
         text = package_file.read_text(encoding="utf-8")
         pinned = rewrite(text, component, pins, bool(staged))
         if component == "ffmpeg":
-            pinned = gate_ffmpeg_cuda(pinned)
+            pinned = disable_ffmpeg_vulkan(gate_ffmpeg_cuda(pinned))
         if component == "mpv":
             pinned = capture_libmpv_pdb(gate_mpv_options(pinned))
         if pinned != text:

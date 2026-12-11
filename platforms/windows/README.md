@@ -31,6 +31,12 @@ fetching the sourceforge 7z only swap URL + hash. Beside them sits
 aarch64 builds are Vulkan/d3d11 only: winbuild's `cmake/packages_check.cmake`
 sets `-Dgl=disabled -Degl-angle=disabled` for that target.
 
+FFmpeg's Vulkan hwcontext is disabled for both Windows architectures because
+the pinned FFmpeg release expects a portability-subset name missing from
+winbuild's moving Vulkan-Headers checkout. This also disables FFmpeg's
+Vulkan-dependent libplacebo filter; it does not disable mpv's own Vulkan
+renderer or Vulkan support in the libplacebo library.
+
 ## Licence texts
 
 `licenses/<component>/` holds the licence texts of every component linked

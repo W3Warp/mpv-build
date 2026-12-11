@@ -328,6 +328,10 @@ class PinPackagesTest(unittest.TestCase):
                 pinned = self.package_text(component)
                 self.assertIn(f"    GIT_TAG {self.pins[component]['commit']}\n", pinned)
                 self.assertEqual(pinned.count("GIT_TAG"), 1)
+        self.assertIn(
+            pin_packages.FFMPEG_VULKAN_DISABLED,
+            self.package_text("ffmpeg"),
+        )
         for component in pin_packages.COMPONENTS:
             with self.subTest(staged=component):
                 entries = series_entries(component)
@@ -447,6 +451,23 @@ class PinPackagesTest(unittest.TestCase):
         for flag in ("--enable-cuda-llvm", "--enable-cuvid", "--enable-nvdec", "--enable-nvenc"):
             self.assertEqual(gated.count(flag), 1)
         self.assertEqual(pin_packages.gate_ffmpeg_cuda(gated), gated)
+
+    def test_ffmpeg_vulkan_hwcontext_is_disabled(self):
+        text = (TESTDATA / "ffmpeg.cmake").read_text(encoding="utf-8")
+        disabled = pin_packages.disable_ffmpeg_vulkan(text)
+        self.assertIn("        --disable-vulkan\n", disabled)
+        self.assertEqual(disabled.count("--disable-vulkan"), 1)
+        self.assertNotIn(pin_packages.FFMPEG_LIBPLACEBO_ENABLED, disabled)
+        self.assertEqual(pin_packages.disable_ffmpeg_vulkan(disabled), disabled)
+        partially_disabled = text.replace(
+            pin_packages.FFMPEG_VULKAN_ANCHOR,
+            pin_packages.FFMPEG_VULKAN_ANCHOR + pin_packages.FFMPEG_VULKAN_DISABLED,
+            1,
+        )
+        self.assertNotIn(
+            pin_packages.FFMPEG_LIBPLACEBO_ENABLED,
+            pin_packages.disable_ffmpeg_vulkan(partially_disabled),
+        )
 
     def test_mpv_master_only_options_are_stripped(self):
         # meson hard-errors on unknown options; subrandr and libcurl landed
